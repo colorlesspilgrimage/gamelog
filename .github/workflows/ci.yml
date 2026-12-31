@@ -6,6 +6,11 @@ on:
   pull_request:
     branches: [master]
 
+# Only the latest push to a branch/PR matters; cancel superseded runs.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -15,12 +20,16 @@ env:
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - name: Install Rust toolchain
         run: |
           rustup toolchain install stable --profile minimal
           rustup default stable
+      # Caches ~/.cargo and target/, so dependencies are only compiled on a
+      # Cargo.lock / toolchain change.
+      - uses: Swatinem/rust-cache@v2
       - run: cargo build --locked
       - run: cargo test --locked
 
@@ -28,12 +37,19 @@ jobs:
     # Builds the .deb and .rpm the same way the release does, installs each on
     # its own distro, and checks the installed binary starts.
     runs-on: ubuntu-22.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - name: Install Rust toolchain
         run: |
           rustup toolchain install stable --profile minimal --target x86_64-unknown-linux-gnu
           rustup default stable
+      # cache-bin also caches ~/.cargo/bin, so cargo-deb / cargo-generate-rpm
+      # stay installed and `cargo install` below becomes a no-op on a cache hit.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: packages
+          cache-bin: true
       - run: cargo build --release --locked --target x86_64-unknown-linux-gnu
       - name: Build .deb and .rpm
         run: |
