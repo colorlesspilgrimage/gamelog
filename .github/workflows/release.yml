@@ -4,6 +4,11 @@ on:
   push:
     tags: ["v*"]
 
+# Never cancel a release mid-publish; just serialize runs per tag.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 permissions:
   contents: read
 
@@ -28,6 +33,7 @@ jobs:
           - target: x86_64-apple-darwin
             os: macos-latest
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
 
@@ -35,6 +41,13 @@ jobs:
         run: |
           rustup toolchain install stable --profile minimal --target ${{ matrix.target }}
           rustup default stable
+
+      # Keyed per target so the Linux and macOS builds don't evict each other.
+      # cache-bin keeps cargo-deb / cargo-generate-rpm installed on Linux.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+          cache-bin: true
 
       - name: Build
         run: cargo build --release --locked --target ${{ matrix.target }}
@@ -68,6 +81,7 @@ jobs:
     name: Publish GitHub Release
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
     steps:
